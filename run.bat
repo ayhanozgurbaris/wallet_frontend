@@ -1,0 +1,3 @@
+@echo off
+echo React gelistirme sunucusu baslatiliyor (Vite)...
+cmd.exe /c npm.cmd run dev
