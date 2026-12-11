@@ -5,6 +5,11 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   server: {
-    port: 3000
-  }
+    port: 3000,
+    // /api ile başlayan istekler Java backend'e yönlendirilir. Tarayıcı açısından istek aynı
+    // origin'e (localhost:3000) gider; backend adresi kodda sabit yazılmaz.
+    proxy: {
+      '/api': 'http://localhost:8080',
+    },
+  },
 })
