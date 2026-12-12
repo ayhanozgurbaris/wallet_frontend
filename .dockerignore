@@ -1,0 +1,10 @@
+# Docker build'e gönderilmeyecekler. node_modules özellikle önemli: imaj içinde
+# "npm ci" ile Linux için yeniden kurulur; Windows'taki kopya gönderilirse hem yavaşlar hem bozulabilir.
+node_modules
+dist
+.git
+.claude
+.vscode
+docs
+CLAUDE.md
+*.log

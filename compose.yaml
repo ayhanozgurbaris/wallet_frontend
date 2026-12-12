@@ -1,0 +1,17 @@
+# Frontend container'ı: docker compose up -d --build
+# Önce backend'in compose'u çalışmış olmalı (wallet-net ağını o oluşturur):
+#   cd ..\wallet_backend; docker compose --profile app up -d --build
+services:
+  frontend:
+    build: .
+    image: wallet-frontend:local
+    ports:
+      # Geliştirme sunucusu (npm run dev) 3000'de; container onunla çakışmasın diye 8081.
+      - "${FRONTEND_PORT:-8081}:80"
+    networks:
+      - wallet-net
+
+networks:
+  wallet-net:
+    # Bu compose ağı oluşturmaz, backend'in oluşturduğu ağa katılır.
+    external: true

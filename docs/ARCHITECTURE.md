@@ -3,7 +3,7 @@
 > Bu dosya frontend'in mimarisinin **güncel** özetidir. Klasör yapısını, sayfaları, backend ile
 > konuşma şeklini veya konfigürasyonu etkileyen her değişiklikte güncellenir (bkz. [Değişiklik geçmişi](#10-değişiklik-geçmişi)).
 >
-> Son güncelleme: 2026-12-11 (İnternet şube ilk sürüm, dokümantasyon eklendi)
+> Son güncelleme: 2026-12-12 (D1: Docker imajı ve container ile çalıştırma)
 >
 > Projeyi ilk kez görenler için çalıştırma ve deneme rehberi: [GETTING_STARTED.md](GETTING_STARTED.md)
 > Backend mimarisi: `../wallet_backend/docs/ARCHITECTURE.md`
@@ -29,6 +29,10 @@ wallet_frontend/
 ├── index.html               tek HTML sayfası; React <div id="root"> içine çizilir
 ├── vite.config.js           geliştirme sunucusu: port 3000, /api proxy'si
 ├── run.bat                  npm run dev kısayolu
+├── Dockerfile               production imajı: Node ile build → nginx ile sun
+├── nginx.conf               container içinde statik dosyalar + /api proxy'si + SPA yönlendirmesi
+├── compose.yaml             frontend container'ı (backend'in wallet-net ağına katılır)
+├── .dockerignore            build context'e gönderilmeyenler (node_modules, dist, .git...)
 ├── docs/                    bu dokümanlar
 └── src/
     ├── main.jsx             giriş noktası: React'i #root'a bağlar, CSS'i yükler
@@ -186,9 +190,35 @@ Tüm isteklere `X-Correlation-Id` eklenir. Hata kodu listesinin kaynağı backen
 | Oturum anahtarı | `utils/storage.js` | `sessionStorage['sube.session']` |
 | Kayıtlı alıcılar | `utils/storage.js` | `localStorage['sube.payees']` (varsayılan: Mehmet Kaya) |
 
-**Neden proxy?** Kod `/api/wallet` gibi göreli adresler kullanır. Tarayıcı isteği `localhost:3000`'e atar, Vite onu 8080'e iletir. Tarayıcı açısından istek aynı origin'e gittiği için CORS devreye girmez ve backend adresi kodda yazılı olmaz. Canlıda (production build) aynı işi önündeki web sunucusu / API Gateway (backend 3.4) yapacak.
+**Neden proxy?** Kod `/api/wallet` gibi göreli adresler kullanır. Tarayıcı isteği `localhost:3000`'e atar, Vite onu 8080'e iletir. Tarayıcı açısından istek aynı origin'e gittiği için CORS devreye girmez ve backend adresi kodda yazılı olmaz. Production build'de aynı işi container'daki nginx yapar (aşağıda); ileride önüne API Gateway (backend 3.4) gelebilir.
 
 Komutlar: `npm run dev` (geliştirme), `npm run build` (`dist/` üretir), `npm run preview` (build'i sunar; proxy yalnızca `dev`'de çalışır).
+
+### Container (D1)
+
+```mermaid
+graph LR
+    browser[Tarayıcı] -->|localhost:8081| nginx
+    subgraph wallet-net [Docker ağı: wallet-net]
+        nginx[frontend container<br/>nginx + dist/] -->|/api/* → http://backend:8080| backend[backend container]
+    end
+    backend -->|postgres:5432<br/>backend compose ağı| pg[(postgres container)]
+```
+
+| | Geliştirme (`npm run dev`) | Container (`docker compose up`) |
+|---|---|---|
+| Sunan | Vite geliştirme sunucusu (kaynaktan, anında yenileme) | nginx (`npm run build` çıktısı, küçültülmüş) |
+| Adres | `localhost:3000` | `localhost:8081` (`FRONTEND_PORT`) |
+| `/api` kimde | `vite.config.js` proxy → `localhost:8080` | `nginx.conf` → `http://backend:8080` (Docker DNS) |
+| Backend | Host'ta çalışan Spring | Backend reposunun `backend` container'ı |
+
+- **Dockerfile** iki aşamalı: `node:20-alpine`'da `npm ci` + `npm run build`, sonra `nginx:1.27-alpine`'a sadece `dist/` ve `nginx.conf` kopyalanır (imaj ~75 MB). `package*.json` ayrı kopyalandığı için bağımlılıklar değişmedikçe `npm ci` katmanı önbellekten gelir.
+- **nginx.conf:**
+  - `try_files $uri /index.html`: SPA yönlendirmesi. `/sube/transfer` gibi adresler sunucuda dosya değil; sayfa yenilenince 404 yerine `index.html` döner, React Router çözer.
+  - `/api/` → `backend:8080`. Adres değişkenle ve Docker DNS'i (`resolver 127.0.0.11`) ile her istekte çözülür; backend kapalıyken nginx yine açılır, istekler 502 alır.
+  - Önbellek: `/assets/*` (hash'li adlar) 1 yıl, `index.html` `no-cache`. Yeni sürümde tarayıcı yeni dosyaları hemen alır.
+- **compose.yaml:** Frontend kendi ağını kurmaz, backend reposunun oluşturduğu `wallet-net`'e `external` olarak katılır. Bu yüzden **önce backend** kaldırılır. İki repo bağımsız kalır, sadece ağ adı ve `backend` servis adı ortak sözleşmedir.
+- Kodda değişiklik gerekmedi: göreli `/api` adresleri sayesinde aynı build her ortamda çalışır.
 
 ## 9. Yol haritası
 
@@ -204,6 +234,15 @@ Frontend adımları backend'in yol haritasını takip eder.
 | F6 | Admin: fraud kuralları ekranları | henüz planlanmadı | 🔜 |
 | F7 | Frontend testleri (Vitest + Testing Library) | — | 🔜 |
 
+**Deployment hattı** (backend ile ortak; her adımda tek kavram)
+
+| Adım | Konu | Kavram | Durum |
+|---|---|---|---|
+| D1 | Docker imajları; backend ve frontend ayrı komutlarla container'da, ortak ağ | Multi-stage build, nginx reverse proxy, container DNS, ortam değişkeniyle konfigürasyon | ✅ |
+| D2 | CI: GitHub Actions her push'ta backend `mvn install` (testler dahil) ve frontend `npm run build` | Sürekli entegrasyon, kırmızı/yeşil build | 🔜 |
+| D3 | `main`'e gelen her commit'te imajların GitHub Container Registry'ye gönderilmesi | Registry, imaj etiketleme/sürümleme | 🔜 |
+| D4 | Gerçek ortam (VPS / PaaS), yönetilen PostgreSQL, HTTPS, secret'lar, `/actuator/health` kontrolü | Ortamlar, secret yönetimi | 🔜 Backend 2.11'den (kimlik doğrulama) sonra; öncesinde internete açılırsa herkes transfer yapabilir |
+
 **Açık konular:** Admin aynı uygulamada mı (`/admin`) yoksa ayrı bir Vite projesi mi olacak (şu anki varsayım: aynı uygulama, ayrı klasör); token `sessionStorage`'da mı yoksa httpOnly cookie'de mi tutulacak; kayıtlı alıcılar backend'e taşınacak mı; çoklu cüzdan / para birimi gelirse hesap seçimi.
 
 ## 10. Değişiklik geçmişi
@@ -213,3 +252,4 @@ Frontend adımları backend'in yol haritasını takip eder.
 | 2026-11-18 | İlk iskelet: tek sayfada `GET /api/wallet` ile bakiye ve hareketler. |
 | 2026-12-11 | İnternet şube ilk sürüm: React Router, `api/` katmanı (`ApiError`, correlation ID), `WalletContext`, giriş/kayıt/hesaplarım/hareketler/transfer/alıcılar sayfaları, Geliştirici paneli, idempotency test araçları, Vite `/api` proxy'si, `.gitignore`. |
 | 2026-12-11 | `docs/ARCHITECTURE.md` ve `docs/GETTING_STARTED.md` eklendi. |
+| 2026-12-12 | D1: iki aşamalı `Dockerfile` (Node build → nginx), `nginx.conf` (SPA yönlendirmesi, `/api` proxy, önbellek), `compose.yaml` (port 8081, backend'in `wallet-net` ağına external), `.dockerignore`; yol haritasına deployment hattı (D1–D4). |

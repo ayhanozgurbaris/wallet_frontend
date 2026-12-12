@@ -3,7 +3,7 @@
 > Projeyi ilk kez görenler için: ne var, nasıl çalıştırılır, neler denenebilir, kod nasıl okunur.
 > Mimarinin ayrıntıları (katman kuralları, veri akışı, yol haritası) [ARCHITECTURE.md](ARCHITECTURE.md) dosyasında.
 >
-> Son güncelleme: 2026-12-11 (İnternet şube ilk sürüm)
+> Son güncelleme: 2026-12-12 (D1: container ile çalıştırma)
 
 ## 1. Bu proje nedir?
 
@@ -11,7 +11,7 @@ Wallet backend'inin (`../wallet_backend`) **internet şube** arayüzü. Müşter
 
 İleride aynı uygulamaya bir **admin paneli** eklenecek (mutabakat, fraud kuralları vb.).
 
-**Teknolojiler:** React 18, React Router 6, Vite 5, düz CSS.
+**Teknolojiler:** React 18, React Router 6, Vite 5, düz CSS; container için Docker ve nginx.
 
 ## 2. Şu ana kadar neler yapıldı?
 
@@ -20,8 +20,9 @@ Wallet backend'inin (`../wallet_backend`) **internet şube** arayüzü. Müşter
 | — | İlk iskelet: tek sayfada bakiye | React bileşeni, `useState`, `useEffect`, `fetch` |
 | F1 | İnternet şube: giriş, kayıt, hesaplarım, hareketler, transfer, kayıtlı alıcılar | Router, iç içe route, route guard, Context, form durumu |
 | F2 | Geliştirici paneli ve idempotency test araçları | API katmanı, hata nesnesi, observer deseni, `Promise.allSettled` |
+| D1 | Docker imajı: derlenmiş uygulama nginx ile container'da, backend container'ına ortak ağdan bağlı | Multi-stage build, nginx reverse proxy, SPA yönlendirmesi, container ağı |
 
-**Sırada:** F3, admin paneli iskeleti ve mutabakat ekranı.
+**Sırada:** F3 (admin paneli iskeleti ve mutabakat ekranı) veya D2 (CI: GitHub Actions).
 
 ## 3. Çalıştırma
 
@@ -46,6 +47,40 @@ veya `run.bat`. Tarayıcıda `http://localhost:3000` açılır.
 **Kontrol:** Giriş yaptıktan sonra ana sayfada bakiye görünüyorsa bağlantı tamamdır. "Sunucuya ulaşılamadı" görürseniz backend 8080'de çalışmıyordur.
 
 > Frontend backend'e doğrudan değil, Vite'ın proxy'si üzerinden gider: tarayıcı `localhost:3000/api/...` ister, Vite bunu `localhost:8080/api/...`'ye iletir. Ayrıntı: ARCHITECTURE.md §8.
+
+### 3.1 Container ile çalıştırma (production'a benzer)
+
+Geliştirme sunucusu yerine, canlı ortamdaki gibi derlenmiş dosyalar nginx'ten sunulur. Node veya Java gerekmez, sadece Docker. İki uygulama **ayrı komutlarla** kalkar; sıra önemli, çünkü ortak ağı (`wallet-net`) backend oluşturur.
+
+**1) Backend + PostgreSQL** (backend reposunda; yerelde 8080'de çalışan backend varsa önce kapatın)
+```powershell
+cd ..\wallet_backend
+docker compose --profile app up -d --build
+```
+
+**2) Frontend** (bu repoda)
+```powershell
+docker compose up -d --build
+```
+
+Tarayıcıda `http://localhost:8081` açılır. 3000 geliştirme sunucusunun portu olduğu için container 8081'de; ikisi aynı anda çalışabilir. Port `FRONTEND_PORT` ile değişir.
+
+| İş | Komut |
+|---|---|
+| Çalışan container'lar | `docker ps` |
+| nginx loglarını izlemek | `docker compose logs -f frontend` |
+| Kod değişince yeniden kurmak | `docker compose up -d --build` |
+| Frontend container'ını kaldırmak | `docker compose down` |
+
+Compose kullanmadan aynı şeyi düz Docker komutlarıyla yapmak (ne olduğunu görmek için):
+```powershell
+docker build -t wallet-frontend:local .
+docker run -d --name wallet-frontend -p 8081:80 --network wallet-net wallet-frontend:local
+```
+
+Olası sorunlar:
+- `network wallet-net declared as external, but could not be found`: Backend henüz kaldırılmamış, 1. adımı çalıştırın.
+- Sayfa açılıyor ama "Sunucuya ulaşılamadı" / HTTP 502: nginx çalışıyor ama `backend` container'ı yok veya hâlâ açılıyor. `docker ps` ile kontrol edin; backend 20 saniye kadar sürebilir.
 
 ## 4. Demo verisi
 
@@ -155,4 +190,5 @@ Bir isteğin baştan sona yolculuğu, okuma sırasıyla:
 | Para / tarih / IBAN biçimi | `src/utils/format.js` |
 | Oturum, kayıtlı alıcılar | `src/utils/storage.js` |
 | Renkler, stiller | `src/index.css` (`:root`) |
-| Port, proxy | `vite.config.js` |
+| Port, proxy (geliştirme) | `vite.config.js` |
+| Container imajı, nginx, port (production benzeri) | `Dockerfile`, `nginx.conf`, `compose.yaml` |
