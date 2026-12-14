@@ -3,7 +3,7 @@
 > Projeyi ilk kez görenler için: ne var, nasıl çalıştırılır, neler denenebilir, kod nasıl okunur.
 > Mimarinin ayrıntıları (katman kuralları, veri akışı, yol haritası) [ARCHITECTURE.md](ARCHITECTURE.md) dosyasında.
 >
-> Son güncelleme: 2026-12-12 (D1: container ile çalıştırma)
+> Son güncelleme: 2026-12-15 (D2: CI)
 
 ## 1. Bu proje nedir?
 
@@ -21,8 +21,9 @@ Wallet backend'inin (`../wallet_backend`) **internet şube** arayüzü. Müşter
 | F1 | İnternet şube: giriş, kayıt, hesaplarım, hareketler, transfer, kayıtlı alıcılar | Router, iç içe route, route guard, Context, form durumu |
 | F2 | Geliştirici paneli ve idempotency test araçları | API katmanı, hata nesnesi, observer deseni, `Promise.allSettled` |
 | D1 | Docker imajı: derlenmiş uygulama nginx ile container'da, backend container'ına ortak ağdan bağlı | Multi-stage build, nginx reverse proxy, SPA yönlendirmesi, container ağı |
+| D2 | GitHub Actions ile CI: her push ve PR'da derleme + Docker build | Workflow, job, step, `needs`, PR kontrolleri |
 
-**Sırada:** F3 (admin paneli iskeleti ve mutabakat ekranı) veya D2 (CI: GitHub Actions).
+**Sırada:** D3 (imajların GitHub Container Registry'ye gönderilmesi) veya F3 (admin paneli iskeleti ve mutabakat ekranı).
 
 ## 3. Çalıştırma
 
@@ -175,7 +176,7 @@ Bir isteğin baştan sona yolculuğu, okuma sırasıyla:
 - Hareketlerde sayfalama ve tarih filtresi yok (backend son 20'yi döner).
 - Kayıtlı alıcılar sadece tarayıcıda.
 - Admin paneli yok; mutabakat şimdilik sadece Postman/curl ile (`POST /api/admin/reconciliation`).
-- Otomatik frontend testi yok.
+- Otomatik frontend testi yok; CI şimdilik sadece "derleniyor mu" kontrol ediyor.
 
 ## 9. Kod nerede?
 
@@ -192,3 +193,4 @@ Bir isteğin baştan sona yolculuğu, okuma sırasıyla:
 | Renkler, stiller | `src/index.css` (`:root`) |
 | Port, proxy (geliştirme) | `vite.config.js` |
 | Container imajı, nginx, port (production benzeri) | `Dockerfile`, `nginx.conf`, `compose.yaml` |
+| CI (GitHub Actions) | `.github/workflows/ci.yml` |
