@@ -3,7 +3,7 @@
 > Bu dosya frontend'in mimarisinin **güncel** özetidir. Klasör yapısını, sayfaları, backend ile
 > konuşma şeklini veya konfigürasyonu etkileyen her değişiklikte güncellenir (bkz. [Değişiklik geçmişi](#10-değişiklik-geçmişi)).
 >
-> Son güncelleme: 2026-12-15 (D2: GitHub Actions ile CI)
+> Son güncelleme: 2026-12-15 (D3: imajların GitHub Container Registry'ye gönderilmesi)
 >
 > Projeyi ilk kez görenler için çalıştırma ve deneme rehberi: [GETTING_STARTED.md](GETTING_STARTED.md)
 > Backend mimarisi: `../wallet_backend/docs/ARCHITECTURE.md`
@@ -221,16 +221,24 @@ graph LR
 - **compose.yaml:** Frontend kendi ağını kurmaz, backend reposunun oluşturduğu `wallet-net`'e `external` olarak katılır. Bu yüzden **önce backend** kaldırılır. İki repo bağımsız kalır, sadece ağ adı ve `backend` servis adı ortak sözleşmedir.
 - Kodda değişiklik gerekmedi: göreli `/api` adresleri sayesinde aynı build her ortamda çalışır.
 
-### CI (D2)
+### CI ve registry (D2, D3)
 
 `.github/workflows/ci.yml`, `main`'e her push'ta ve her pull request'te GitHub Actions'ta çalışır:
 
 | Job | Ne yapar | Ne zaman |
 |---|---|---|
 | `build` | Node 20 (npm önbelleğiyle), `npm ci`, `npm run build`. Import hatası veya derlenmeyen JSX burada yakalanır | Her zaman |
-| `docker` | `docker build`: Dockerfile ve `nginx.conf` kopyalamasının hâlâ çalıştığını doğrular; imaj gönderilmez | `build` yeşilse (`needs`) |
+| `docker` | `docker build` (Dockerfile ve `nginx.conf` hâlâ çalışıyor mu); `main`'e push'ta imajı ghcr.io'ya gönderir | `build` yeşilse (`needs`) |
 
 Frontend'de henüz otomatik test yok (F7), bu yüzden CI şimdilik "derleniyor mu" kontrolü. Workflow dosyası mutlaka `.github/workflows/` altında olmalı; GitHub başka klasöre bakmaz.
+
+**Registry (D3):** `docker` job'ı imajı iki etiketle derler: commit SHA'sı (`ghcr.io/ayhanozgurbaris/wallet-frontend:<sha>`, hangi koddan geldiği kesin) ve `latest`. Sadece `main`'a **push**'ta (`if: github.event_name == 'push'`) `GITHUB_TOKEN` ile `ghcr.io`'ya giriş yapıp ikisini gönderir; PR'da derler ama göndermez. Job'a özel `permissions: packages: write` verilir. `org.opencontainers.image.source` etiketi paketi repoya bağlar (repo sayfasında **Packages**). Test geçmeyen commit'in imajı `needs: build` sayesinde hiç gönderilmez. Paket, private repodan geldiği için private'tır; çekmek için `docker login ghcr.io` gerekir.
+
+```
+commit → CI: build ✅ → docker build → (sadece main'e push) → ghcr.io/…:<sha> + :latest → D4: sunucu docker pull
+```
+
+Neden: test edilen imajın kendisi saklanır ve her ortama aynen taşınır ("build once, deploy anywhere"); sunucuda Node/Java/kaynak kod gerekmez; SHA etiketiyle canlıdaki sürüm hangi commit'ten geldiği bilinir ve eski bir SHA çekilerek saniyeler içinde geri dönülür.
 
 ## 9. Yol haritası
 
@@ -252,7 +260,7 @@ Frontend adımları backend'in yol haritasını takip eder.
 |---|---|---|---|
 | D1 | Docker imajları; backend ve frontend ayrı komutlarla container'da, ortak ağ | Multi-stage build, nginx reverse proxy, container DNS, ortam değişkeniyle konfigürasyon | ✅ |
 | D2 | CI: GitHub Actions her push'ta ve PR'da backend `mvn install` (testler dahil), frontend `npm run build`, ikisinde de Docker build | Workflow, job, step, `needs`, önbellek, PR kontrolü | ✅ |
-| D3 | `main`'e gelen her commit'te imajların GitHub Container Registry'ye gönderilmesi | Registry, imaj etiketleme/sürümleme | 🔜 |
+| D3 | `main`'e gelen her commit'te imajın GitHub Container Registry'ye gönderilmesi | Registry, imaj etiketleme (SHA + `latest`), koşullu adım, job yetkileri | ✅ |
 | D4 | Gerçek ortam (VPS / PaaS), yönetilen PostgreSQL, HTTPS, secret'lar, `/actuator/health` kontrolü | Ortamlar, secret yönetimi | 🔜 Backend 2.11'den (kimlik doğrulama) sonra; öncesinde internete açılırsa herkes transfer yapabilir |
 
 **Açık konular:** Admin aynı uygulamada mı (`/admin`) yoksa ayrı bir Vite projesi mi olacak (şu anki varsayım: aynı uygulama, ayrı klasör); token `sessionStorage`'da mı yoksa httpOnly cookie'de mi tutulacak; kayıtlı alıcılar backend'e taşınacak mı; çoklu cüzdan / para birimi gelirse hesap seçimi.
@@ -266,3 +274,4 @@ Frontend adımları backend'in yol haritasını takip eder.
 | 2026-12-11 | `docs/ARCHITECTURE.md` ve `docs/GETTING_STARTED.md` eklendi. |
 | 2026-12-12 | D1: iki aşamalı `Dockerfile` (Node build → nginx), `nginx.conf` (SPA yönlendirmesi, `/api` proxy, önbellek), `compose.yaml` (port 8081, backend'in `wallet-net` ağına external), `.dockerignore`; yol haritasına deployment hattı (D1–D4). |
 | 2026-12-15 | D2: GitHub Actions CI (`.github/workflows/ci.yml`): `build` (Node 20, `npm ci`, `npm run build`) ve ona bağlı `docker` job'ı; push (`main`) ve pull request'te. `.idea/` `.gitignore`'a eklendi. |
+| 2026-12-15 | D3: CI'daki `docker` job'ı `main`'e push'ta imajı `ghcr.io/ayhanozgurbaris/wallet-frontend` olarak SHA ve `latest` etiketleriyle gönderiyor (`GITHUB_TOKEN`, `packages: write`, repo bağlantı etiketi); PR'da gönderme atlanıyor. |
